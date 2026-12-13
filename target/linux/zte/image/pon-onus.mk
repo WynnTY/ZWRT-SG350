@@ -109,3 +109,13 @@ define Device/zte_g7615
   SUPPORTED_DEVICES += zte,g7615 zte,g7615-cu zte,g7615-ct
 endef
 TARGET_DEVICES += zte_g7615
+
+
+define Device/star_sg350
+  $(Device/zte-xgpon-onu-zxboot-ubi)
+  DEVICE_VENDOR := STAR
+  DEVICE_MODEL := SG350
+  DEVICE_DTS := zx279133-star-sg350
+  SUPPORTED_DEVICES += star,sg350 zte,sg350-f627
+endef
+TARGET_DEVICES += star_sg350
