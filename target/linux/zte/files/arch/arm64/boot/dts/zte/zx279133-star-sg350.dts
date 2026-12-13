@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "zx279133-xgpon-onu.dtsi"
+
+/ {
+	model = "STAR SG350";
+	compatible = "star,sg350", "zte,sg350-f627", "zte,zx279133";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: power {
+			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_POWER;
+			default-state = "on";
+			retain-state-shutdown;
+		};
+
+		led_pon {
+			gpios = <&gpio3 15 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = "pon";
+			default-state = "off";
+		};
+
+		led_los {
+			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_RED>;
+			function = "los";
+			default-state = "off";
+		};
+
+		led_net {
+			gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
+			color = <LED_COLOR_ID_GREEN>;
+			function = "net";
+			default-state = "off";
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		button-reset {
+			label = "reset";
+			gpios = <&gpio0 0 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+	};
+
+	soc {
+		/* SG350 / F627 board identity recovered from OEM backup fdt@133
+		 * (board_info_id 0x80001). enet_info[5]=0 => primary port is
+		 * gigabit (not 2.5G SerDes) on this 4xGE model.
+		 */
+		bdinfo@0 {
+			compatible = "zxic,zx279133-board", "zxic,zx-board";
+			board_info_id = <0x80001>;
+			board_info_name = "F627", "V6.0";
+			enet_info = <0x0 0x1 0x0 0x1 0x1 0x0 0x0 0x1
+			             0x0 0x1 0x1 0x1 0x0 0x1 0x0 0x1
+			             0x1 0x2 0x0 0x1 0x0 0x1 0x1 0x3>;
+		};
+	};
+
+	ubi-concat {
+		compatible = "mtd-concat";
+		zte,boot-mode-mask = <0x3>;
+		zte,boot-mode-match = <0x1>;
+		devices = <&ubiconcat0 &ubiconcat1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x00000000 0x0d300000>;
+			};
+		};
+	};
+
+	ubi-concat-spi {
+		compatible = "mtd-concat";
+		zte,boot-mode-mask = <0x3>;
+		zte,boot-mode-match = <0x3>;
+		devices = <&spi_ubiconcat0 &spi_ubiconcat1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				compatible = "linux,ubi";
+				label = "ubi";
+				reg = <0x00000000 0x0d300000>;
+			};
+		};
+	};
+};
+
+/* SG350 has FOUR gigabit PHYs on mdio0 (addr 10/11/12/13), no 2.5G SerDes.
+ * The shared dtsi defines phy11/12/13 (lan2/3/4). Add phy10 here for lan1.
+ */
+&mdio0 {
+	phy10: ethernet-phy@a {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <0xa>;
+	};
+};
+
+/* Primary port (lan1): use gigabit PHY10 in gmii mode instead of the
+ * 2.5G SerDes that SG350H uses. Drop SerDes-only properties.
+ */
+/* SG350H routes lan1 over XMAC3 + uni_serdes and reads phy-mode from
+ * nppt; only 2500base-x/sgmii/1000base-x are accepted (gmii falls back to
+ * 2500base-x). SG350's PHY10 is a 1000baseT copper PHY, driven via SGMII.
+ */
+&nppt {
+	label = "lan1";
+	phy-handle = <&phy10>;
+	phy-mode = "sgmii";
+};
+
+&direct_ge_ports {
+	port@1 {
+		label = "lan2";
+	};
+
+	port@2 {
+		label = "lan3";
+	};
+
+	port@3 {
+		label = "lan4";
+	};
+};
+
+&pon_port {
+	txp-gpios = <&gpio0 9 GPIO_ACTIVE_LOW>;
+	opsd-gpios = <&gpio2 1 GPIO_ACTIVE_HIGH>;
+};
+
+&nand {
+	zte,boot-mode-mask = <0x3>;
+	zte,boot-mode-match = <0x1>;
+	status = "okay";
+
+	nand@0 {
+		reg = <0>;
+		nand-ecc-step-size = <512>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x00000000 0x00200000>;
+				read-only;
+			};
+
+			ubiconcat0: partition@200000 {
+				label = "ubiconcat0";
+				reg = <0x00200000 0x02000000>;
+			};
+
+			partition@2200000 {
+				label = "kernel1";
+				reg = <0x02200000 0x02000000>;
+			};
+
+			partition@4200000 {
+				label = "others";
+				reg = <0x04200000 0x00600000>;
+				read-only;
+			};
+
+			partition@4800000 {
+				label = "parameter tags";
+				reg = <0x04800000 0x00400000>;
+				read-only;
+			};
+
+			ubiconcat1: partition@4c00000 {
+				label = "ubiconcat1";
+				reg = <0x04c00000 0x0b300000>;
+			};
+
+			partition@ff00000 {
+				label = "GN25L95_datas";
+				reg = <0x0ff00000 0x00100000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&spifc {
+	pinctrl-names = "active";
+	pinctrl-0 = <&spifc_pins>;
+	zte,boot-mode-mask = <0x3>;
+	zte,boot-mode-match = <0x3>;
+	spi-max-frequency = <50000000>;
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		partitions-only;
+		spi-max-frequency = <50000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x00000000 0x00200000>;
+				read-only;
+			};
+
+			spi_ubiconcat0: partition@200000 {
+				label = "ubiconcat0";
+				reg = <0x00200000 0x02000000>;
+			};
+
+			partition@2200000 {
+				label = "kernel1";
+				reg = <0x02200000 0x02000000>;
+			};
+
+			partition@4200000 {
+				label = "others";
+				reg = <0x04200000 0x00600000>;
+				read-only;
+			};
+
+			partition@4800000 {
+				label = "parameter tags";
+				reg = <0x04800000 0x00400000>;
+				read-only;
+			};
+
+			spi_ubiconcat1: partition@4c00000 {
+				label = "ubiconcat1";
+				reg = <0x04c00000 0x0b300000>;
+			};
+
+			partition@ff00000 {
+				label = "GN25L95_datas";
+				reg = <0x0ff00000 0x00100000>;
+				read-only;
+			};
+		};
+	};
+};
+
+&usb2 {
+	status = "okay";
+};
